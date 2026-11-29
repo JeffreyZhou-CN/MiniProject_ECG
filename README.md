@@ -68,6 +68,7 @@ product and one division per sample.
 | [`configs/`](configs/) | Experiment settings: `smoke.json` (quick check) and `final.json` (full experiment) |
 | [`tests/`](tests/) | Local checks for every module |
 | [`results/final/`](results/final/) | Submitted results: CSV/JSON tables and `figures/` |
+| [`report/`](report/) | Report PDF and its LaTeX source |
 | [`docs/`](docs/) | Progress log, AI usage log and project conventions |
 
 ## Tested environment
@@ -124,8 +125,8 @@ python run_experiments.py --config configs/final.json
 python make_figures.py --results results/final
 ```
 
-The first command takes about 5 seconds and the second about 10 seconds on the tested machine. no
-special hardware is needed (a single CPU core).They write to `results/final/` (folders are created automatically):
+The first command takes about 5 seconds and the second about 10 seconds on the tested machine; no
+special hardware is needed (a single CPU core). They write to `results/final/` (folders are created automatically):
 
 | File | Contents |
 |---|---|
@@ -142,6 +143,11 @@ All metrics are deterministic: the same configuration gives the same values on a
 floating-point rounding. Runtimes depend on the machine, so re-running overwrites `timing.csv` with
 slightly different times; the submitted values are those in this repository.
 
+## Report
+
+The report is [`report/Hanjie_Zhou_ECG_Report.pdf`](report/Hanjie_Zhou_ECG_Report.pdf); its LaTeX
+source is [`report/main.tex`](report/main.tex). It uses the figures in `results/final/figures/`
+directly.
 
 ## Experimental protocol
 
@@ -284,7 +290,7 @@ the figures are saved as PNG files in `results/final/figures/`.
 Claude (Anthropic) was used as a step-by-step assistant, following the module's guidelines on
 agentic AI tools. The full step-by-step record is in [`docs/ai_usage.md`](docs/ai_usage.md).
 
-- **What the AI did:** drafted the code, tests and documentation one small function at a time,
+- **What the AI did:** drafted the code, tests, documentation and report one small step at a time,
   explained the mathematics and each design choice, and checked my files, test results and figures.
 - **What I did:** chose the track and the modification; read and reviewed each function before saving it; asked for the reasoning behind the
   test cases, the fairness rules and the statistics; corrected errors found while working (misnamed
