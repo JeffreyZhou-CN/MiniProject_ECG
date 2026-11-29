@@ -1,0 +1,210 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage[font=small]{caption}
+\usepackage{xurl}
+\usepackage[hidelinks]{hyperref}
+
+\graphicspath{{./}{../results/final/figures/}}
+
+\title{Adaptive ECG Noise Cancellation}
+\author{Hanjie Zhou\\Student ID: 26374528\\Computational Methods and Algorithms, Final Project}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\section{Problem and paper}\label{sec:problem}
+An electrocardiogram (ECG) records the heart's electrical activity and is often contaminated by
+50\,Hz power-line interference. In \emph{reference-noise cancellation}~\cite{widrow,thakor}, an
+adaptive filter predicts the interference in the measured signal $d$ from a reference measurement
+$r$ and subtracts it. This project reproduces only the least-mean-squares (LMS) canceller of
+Thakor and Zhu~\cite{thakor}, not their arrhythmia detection, on synthetic ECG-like signals from
+the course guide~\cite{guide}; no clinical claims are made. It then tests one change, a step size
+normalised by the reference energy (NLMS)~\cite{nagumo}.
+
+\textbf{Assumption.} The reference contains the interference but not the ECG, so the two are
+uncorrelated. If the ECG leaks into the reference, this fails and the filter removes part of the
+ECG; this case is tested in Section~\ref{sec:results}.
+
+\section{Method and implementation}
+\textbf{Model and notation.} At sample $n$ ($f_s = 250$\,Hz),
+\begin{equation}\label{eq:model}
+  d_n = s_n + v_n + \eta_n, \qquad v_n = \textstyle\sum_{j=0}^{2} h_j\, r_{n-j},
+\end{equation}
+where $\mathbf{h} = [0.35, -0.15, 0.08]$ is the interference pathway (unknown to the filter),
+$d$ the measured signal, $s$ the clean ECG, $r$ the reference, $v$ the interference and $\eta$ white noise
+(standard deviation 0.02). With input $\mathbf{x}_n = [r_n, \dots, r_{n-M+1}]^T$ and $M$ weights
+$\mathbf{w}_n$, the filter predicts $y_n = \mathbf{w}_n^T \mathbf{x}_n$ and outputs the ECG
+estimate $e_n = d_n - y_n$.
+
+\textbf{Objective and LMS.} The weights minimise
+$J(\mathbf{w}) = \tfrac{1}{2}\,\mathbb{E}[(d_n - \mathbf{w}^T \mathbf{x}_n)^2]$ ($\mathbb{E}$:
+expectation). As $s$ is uncorrelated with $\mathbf{x}$, it only adds a constant to $J$, so
+minimising $J$ minimises the remaining interference. LMS uses the instantaneous gradient:
+\begin{equation}\label{eq:lms}
+  \mathbf{w}_{n+1} = \mathbf{w}_n + \mu\, e_n \mathbf{x}_n, \qquad \mathbf{w}_0 = \mathbf{0},
+\end{equation}
+with step size $\mu > 0$ (papers using the full squared error write $2\mu$).
+
+\textbf{Implementation and verification.} \texttt{src/baseline.py} implements
+Eq.~\eqref{eq:lms} in NumPy, computing $e_n$ before each update, at $O(M)$ cost per sample; no
+ready-made filter is used. Tests check the course guide's hand example ($d = r = [1,1]$, $M = 1$,
+$\mu = 0.5$ gives $e = [1, 0.5]$, $w = 0.75$), a zero reference, and convergence to $\mathbf{h}$
+without ECG; all tests pass. This verifies the code, not the synthetic model.
+
+\section{Modification: normalised LMS}
+\textbf{Change.} Only the step size in Eq.~\eqref{eq:lms} changes (\texttt{src/modified.py}):
+\begin{equation}\label{eq:nlms}
+  \mathbf{w}_{n+1} = \mathbf{w}_n + \frac{\mu}{\epsilon + \mathbf{x}_n^T \mathbf{x}_n}\, e_n \mathbf{x}_n,
+\end{equation}
+where $\mathbf{x}_n^T \mathbf{x}_n$ is the energy of the current input vector and
+$\epsilon = 10^{-6}$ prevents division by zero. This is the standard normalised LMS
+(NLMS).
+
+\textbf{Rationale and hypothesis.} The usable LMS step depends on the reference power $P_r$
+(roughly $\mu < 2/(M P_r)$), so a step tuned at one reference amplitude adapts slowly at a smaller
+amplitude and fluctuates or diverges at a larger one. NLMS divides by the input energy: with
+$\epsilon = 0$, scaling $r$ by any $c$ leaves $e_n$ unchanged.\\\emph{Hypothesis:} NLMS is less sensitive to the reference amplitude. \\
+\emph{Predictions}: It helps when the amplitude differs from the tuning amplitude; at the tuning amplitude LMS may be as good; with a very
+weak reference the normalised step becomes large and NLMS may be worse.
+
+\textbf{Cost and ablation.} NLMS adds one length-$M$ dot product and one division per sample. For
+the ablation, the normalisation is switched off by replacing $\mathbf{x}_n^T \mathbf{x}_n$ with a
+fixed energy $E$, the mean input energy on validation data. This keeps the step-size scale of NLMS
+but removes the per-sample adaptation. Tests confirm the scale invariance, that the ablation with
+plain $\mu$ reproduces LMS exactly, and that NLMS stays stable at a $100\times$ reference amplitude
+where LMS with the same settings diverges.
+
+\section{Experiments}
+\textbf{Protocol.} Each seed gives one independent 12\,s recording from the course
+generator~\cite{guide}; whole recordings form disjoint development (seeds 0--19), validation
+(100--109) and test (1000--1019) sets. Both filters adapt online from $\mathbf{w}_0 = \mathbf{0}$
+in every recording. $(M, \mu)$ is chosen on the validation set at reference scale 1.0 by grid
+search with equal budgets ($M \in \{2, 3, 4, 8, 16\}$, 8 step sizes per method); the ablation reuses
+the NLMS values. With parameters frozen, all methods run on the same 20 test recordings in five
+conditions: reference scales 0.3, 1.0 and 3.0, a pathway change at 6\,s, and leakage
+$r \leftarrow r + 0.2\,s$. Clean test signals are never used for any choice.
+
+\textbf{Metrics.} The primary metric, declared in advance, is the output signal-to-noise ratio (SNR) after a 1\,s warm-up,
+$10\log_{10}\bigl(\sum_n s_n^2 / \sum_n (e_n - s_n)^2\bigr)$\,dB (larger is better); the input SNR
+uses $d$ instead of $e$. The mean absolute error at the true R peaks measures peak distortion.
+Paired differences between methods are computed per recording and summarised by the mean and a 95\%
+Student-$t$ interval over the 20 recordings. Runtime is the median of 25 timed runs after a warm-up
+(Apple M5, Python 3.12).
+
+\section{Results and discussion}\label{sec:results}
+Both methods selected $M = 3$, the true pathway length (LMS $\mu = 0.05$, NLMS $\mu = 0.1$). No run
+diverged. Table~\ref{tab:results} and Fig.~\ref{fig:paired} summarise the 20 paired test recordings
+per condition; further figures are in Appendix~\ref{app:figs}.
+
+\begin{table}[ht]
+\centering
+\small
+\caption{Mean output SNR (dB) over 20 test recordings, and the paired NLMS $-$ LMS difference with
+its 95\% interval. ``Input'' is the unfiltered signal.}
+\label{tab:results}
+\begin{tabular}{lrrrrl}
+\toprule
+Condition & Input & LMS & NLMS & Ablation & NLMS $-$ LMS \\
+\midrule
+Scale 0.3            & 10.26 & 17.93 & 17.52 & 18.13 & $-0.41$ [$-0.54$, $-0.29$] \\
+Scale 1.0 (tuning)   &  0.22 & 17.17 & 17.12 & 17.03 & $-0.05$ [$-0.18$, $+0.07$] \\
+Scale 3.0            & $-9.28$ & 3.52 & 14.77 & 0.74 & $+11.24$ [$+10.90$, $+11.59$] \\
+Pathway change       & $-1.82$ & 11.93 & 12.52 & 12.41 & $+0.59$ [$+0.49$, $+0.70$] \\
+Leakage              &  0.22 & 13.38 & 13.85 & 12.97 & $+0.47$ [$+0.31$, $+0.63$] \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.52\textwidth]{fig2_paired_snr.png}
+\caption{Paired differences in output SNR, one dot per test recording; black: mean and 95\%
+interval. Positive values favour NLMS. Each panel has its own scale.}
+\label{fig:paired}
+\end{figure}
+
+\textbf{Hypothesis supported at a larger amplitude.} At scale 3.0 the LMS step, tuned at scale 1.0,
+is too large: the weights keep fluctuating and the R peaks are distorted (mean R-peak error 0.43,
+Fig.~\ref{fig:example}). NLMS gains 11.2\,dB and is better in all 20 recordings.
+The ablation is 14.0\,dB worse than NLMS at this scale, so the gain comes from the
+per-sample normalisation, not from a different step-size scale. At the tuning scale the interval
+contains zero, as predicted.
+
+\textbf{Negative result with a weak reference.} At scale 0.3 NLMS is slightly worse
+($-0.41$\,dB, worse in 19 of 20 recordings), as predicted. It adapts faster (SNR in the first second
+15.8 vs.\ 12.4\,dB, Fig.~\ref{fig:adaptation}), but averaging the error over 251 beats aligned on
+their R peaks reveals a systematic NLMS error at the QRS complex (Fig.~\ref{fig:failures}a; mean
+R-peak error 0.050 vs.\ 0.021). With a weak reference the normalised step is large, so each R peak,
+a burst of error for the filter, moves the weights strongly, so NLMS trades steady-state accuracy
+for faster adaptation.
+
+\textbf{Stress cases and cost.} After the pathway change both methods re-adapt within a few
+seconds; NLMS is slightly better. Leakage lowers both methods by about 3.5\,dB in every recording
+(Fig.~\ref{fig:failures}b): the assumption of Section~\ref{sec:problem} fails and part of the ECG is removed. NLMS
+costs about 36\% more time per recording (4.03 vs.\ 2.96\,ms).
+
+
+\textbf{Limitations.} The data are synthetic, with a regular rhythm and a linear 3-tap path that
+$M = 3$ matches exactly; real ECG and interference are more varied. Parameters were tuned at one
+amplitude: an LMS re-tuned for each amplitude could close much of the gap at scale 3.0, so the
+result shows robustness to an unseen amplitude, not superiority when re-tuning is possible.
+$\epsilon$ was not varied, and intervals over 20 recordings are not corrected for multiple
+comparisons.
+
+\section{Reproduction and use of AI}
+All code, configurations, results and the source of this report are at
+\url{https://github.com/JeffreyZhou-CN/MiniProject_ECG}; the assessed version is the tag
+\texttt{v1.0-submission}. After \texttt{conda env create -f environment.yml}, the command
+\texttt{python -m pytest} runs the 73 checks, and \texttt{python run\_experiments.py --config
+configs/final.json} followed by \texttt{python make\_figures.py} regenerates every number and figure
+in this report in about 15\,s.
+Claude was used as a step-by-step assistant: it drafted the code, tests and text one
+small, tested step at a time and explained each choice. I chose the track and the modification,
+reviewed and ran every step, corrected errors, and checked the results against the predictions I
+recorded beforehand. Both filters are implemented independently in NumPy; a step-by-step log is in
+\texttt{docs/ai\_usage.md}.
+
+\begin{thebibliography}{9}
+\bibitem{thakor} N.~V. Thakor and Y.-S. Zhu, ``Applications of adaptive filtering to ECG analysis:
+noise cancellation and arrhythmia detection,'' \emph{IEEE Trans.\ Biomed.\ Eng.}, 38(8), 785--794, 1991.
+\bibitem{widrow} B. Widrow \emph{et al.}, ``Adaptive noise cancelling: principles and applications,''
+\emph{Proc.\ IEEE}, 63(12), 1692--1716, 1975.
+\bibitem{nagumo} J. Nagumo and A. Noda, ``A learning method for system identification,''
+\emph{IEEE Trans.\ Autom.\ Control}, 12(3), 282--287, 1967.
+\bibitem{guide} EEP55C36 Computational Methods and Algorithms, final-project mathematical guide,
+Track B, Trinity College Dublin, 2026.
+\end{thebibliography}
+
+\clearpage
+\appendix
+\section{Additional figures}\label{app:figs}
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.85\textwidth]{fig1_example.png}
+\caption{First test recording at reference scale 3.0 (8--10\,s shown): input, LMS output and NLMS
+output, each with the clean ECG (dashed).}
+\label{fig:example}
+\end{figure}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.85\textwidth]{fig3_adaptation.png}
+\caption{Mean error power over time (0.2\,s causal moving average, 20 test recordings) at
+reference scales 0.3 and 3.0 and with a pathway change at 6\,s.}
+\label{fig:adaptation}
+\end{figure}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{fig4_failure_cases.png}
+\caption{(a) Scale 0.3: mean error $e - s$ around R peaks; NLMS distorts the QRS complex.
+(b) Output SNR of the same recordings without and with leakage.}
+\label{fig:failures}
+\end{figure}
+
+\end{document}

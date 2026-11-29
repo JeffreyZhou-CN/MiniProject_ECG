@@ -170,3 +170,21 @@ Evaluation metrics with tests.
 **Next steps**
 
 1. Write the report, record the video, clean up formatting and tag `v1.0-submission`.
+
+
+---
+
+## 2026-11-29 — Report
+
+**Done**
+
+- Wrote the report in LaTeX on Overleaf; the source and PDF are in `report/`.
+
+**Decisions and problems**
+
+- Only the paired-difference figure is in the main text; the other three are in the appendix, to keep
+  the main text within 3 pages.
+
+**Next steps**
+
+1. Clean up formatting and tag `v1.0-submission`.
